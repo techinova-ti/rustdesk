@@ -269,6 +269,9 @@ jobs:
           sudo chmod +x "$velho"
           sudo "$velho" --appimage-extract > /dev/null
           sudo chown -R "$(id -u):$(id -g)" squashfs-root
+          # a extracao deixa as pastas como 700: o usuario do cliente nao conseguiria abrir. Normaliza para 755/644 (executaveis seguem 755)
+          chmod -R u+rwX,go+rX,go-w squashfs-root
+          if find squashfs-root -type d ! -perm -005 | grep -q .; then echo "ERRO: ainda ha pasta sem leitura para todos"; exit 1; fi
           ls -la squashfs-root | head -20
           APPIMAGE_EXTRACT_AND_RUN=1 /tmp/ferr/appimagetool --runtime-file /tmp/ferr/runtime-x86_64 squashfs-root /tmp/ferr/novo.AppImage
           # o runtime novo nao depende da libfuse2 (estatico)
