@@ -6,9 +6,15 @@ name: TechInova - Suporte Remoto (Linux)
 
 on:
   workflow_dispatch:
+    inputs:
+      base_run:
+        description: "Reaproveitar o pacote base de outra execucao (numero da execucao); vazio = compilar tudo"
+        required: false
+        default: ""
 
 permissions:
   contents: read
+  actions: read
 
 env:
   RUST_VERSION: "1.75"
@@ -20,11 +26,13 @@ env:
 
 jobs:
   generate-bridge:
+    if: inputs.base_run == ''
     uses: ./.github/workflows/bridge.yml
 
   build-linux:
     name: linux x86_64 (ubuntu18.04)
     needs: [generate-bridge]
+    if: inputs.base_run == ''
     runs-on: ubuntu-22.04
     steps:
       - name: Export GitHub Actions cache environment variables
@@ -206,6 +214,7 @@ jobs:
   build-appimage:
     name: AppImage x86_64
     needs: [build-linux]
+    if: always() && (needs.build-linux.result == 'success' || (inputs.base_run != '' && needs.build-linux.result == 'skipped'))
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout source code
@@ -223,6 +232,8 @@ jobs:
         with:
           name: techinova-base-x86_64-deb
           path: .
+          run-id: ${{ inputs.base_run || github.run_id }}
+          github-token: ${{ github.token }}
 
       - name: Build appimage package
         shell: bash
@@ -243,8 +254,6 @@ jobs:
       # Reempacota o mesmo conteudo com o runtime estatico novo (type2-runtime), que abre sem libfuse2.
       - name: Reempacotar com o runtime novo (sem libfuse2)
         shell: bash
-        env:
-          APPIMAGE_EXTRACT_AND_RUN: "1"
         run: |
           set -euo pipefail
           mkdir -p /tmp/ferr && cd /tmp/ferr
@@ -255,24 +264,25 @@ jobs:
           chmod +x appimagetool
           cd "$GITHUB_WORKSPACE/appimage"
           velho=$(ls ./*.AppImage)
-          sudo chown "$(id -u):$(id -g)" "$velho"
-          chmod +x "$velho"
-          rm -rf squashfs-root
-          "$velho" --appimage-extract > /dev/null
+          # o appimage-builder roda como root: extrai como root e devolve a posse ao usuario do runner
+          sudo rm -rf squashfs-root
+          sudo chmod +x "$velho"
+          sudo "$velho" --appimage-extract > /dev/null
+          sudo chown -R "$(id -u):$(id -g)" squashfs-root
           ls -la squashfs-root | head -20
-          /tmp/ferr/appimagetool --runtime-file /tmp/ferr/runtime-x86_64 squashfs-root novo.AppImage
+          APPIMAGE_EXTRACT_AND_RUN=1 /tmp/ferr/appimagetool --runtime-file /tmp/ferr/runtime-x86_64 squashfs-root /tmp/ferr/novo.AppImage
           # o runtime novo nao depende da libfuse2 (estatico)
-          if grep -aq 'libfuse.so.2' <(head -c "$(stat -c%s /tmp/ferr/runtime-x86_64)" novo.AppImage); then echo "ERRO: runtime ainda pede libfuse2"; exit 1; fi
+          if grep -aq 'libfuse.so.2' <(head -c "$(stat -c%s /tmp/ferr/runtime-x86_64)" /tmp/ferr/novo.AppImage); then echo "ERRO: runtime ainda pede libfuse2"; exit 1; fi
           mkdir -p "$GITHUB_WORKSPACE/Saida"
           cd "$GITHUB_WORKSPACE/Saida"
-          mv "$GITHUB_WORKSPACE/appimage/novo.AppImage" ${{ env.NOME_ARQUIVO }}.AppImage
+          mv /tmp/ferr/novo.AppImage ${{ env.NOME_ARQUIVO }}.AppImage
           chmod 755 ${{ env.NOME_ARQUIVO }}.AppImage
           # pacote para baixar pelo navegador: o .tar.gz guarda a permissao de execucao (o navegador nao guarda)
           tar --owner=0 --group=0 -czf ${{ env.NOME_ARQUIVO }}-Linux.tar.gz ${{ env.NOME_ARQUIVO }}.AppImage
           tar -tvzf ${{ env.NOME_ARQUIVO }}-Linux.tar.gz
           { echo "Versao ${{ env.VERSION }} (Linux x86_64)"; sha256sum ${{ env.NOME_ARQUIVO }}.AppImage ${{ env.NOME_ARQUIVO }}-Linux.tar.gz; } | tee SHA256.txt
           # teste de fumaca: o AppImage novo abre (so imprime a versao, sem tela)
-          timeout 60 ./${{ env.NOME_ARQUIVO }}.AppImage --version || echo "AVISO: --version nao respondeu (sem tela no runner)"
+          APPIMAGE_EXTRACT_AND_RUN=1 timeout 60 ./${{ env.NOME_ARQUIVO }}.AppImage --version || echo "AVISO: --version nao respondeu (sem tela no runner)"
 
       - name: Publicar o AppImage como artefato
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
