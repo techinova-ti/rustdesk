@@ -1,0 +1,83 @@
+# TechInova - Suporte Remoto: confere se o AppImage da pre-versao de teste roda em varias distribuicoes Linux.
+# Para cada distro: o script /linux (canal de teste) baixa e cria os atalhos; o app abre e responde --version;
+# nenhuma biblioteca do programa fica faltando; e a interface sobe numa tela virtual (Xvfb) por 25 s sem cair.
+name: TechInova - teste do Linux em varias distros
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  distro:
+    name: ${{ matrix.imagem }}
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        imagem:
+          - ubuntu:22.04
+          - ubuntu:24.04
+          - debian:12
+          - fedora:41
+          - archlinux:latest
+          - opensuse/tumbleweed:latest
+          - linuxmintd/mint22-amd64:latest
+    container:
+      image: ${{ matrix.imagem }}
+    steps:
+      - name: Pacotes minimos de uma area de trabalho (tela virtual, wget, GTK)
+        shell: sh
+        run: |
+          if command -v apt-get > /dev/null; then
+            apt-get update -y && DEBIAN_FRONTEND=noninteractive apt-get install -y wget ca-certificates xvfb libgtk-3-0 xdg-user-dirs procps sudo
+          elif command -v dnf > /dev/null; then
+            dnf install -y wget xorg-x11-server-Xvfb gtk3 xdg-user-dirs procps-ng findutils sudo shadow-utils
+          elif command -v pacman > /dev/null; then
+            pacman -Syu --noconfirm wget xorg-server-xvfb gtk3 xdg-user-dirs procps-ng sudo shadow
+          elif command -v zypper > /dev/null; then
+            zypper --non-interactive install wget xvfb-run xorg-x11-server-Xvfb gtk3-tools libgtk-3-0 xdg-user-dirs procps findutils sudo shadow
+          fi
+
+      - name: Script /linux (canal de teste), como o cliente rodaria
+        shell: sh
+        run: |
+          useradd -m cliente
+          sudo -u cliente -H sh -c 'mkdir -p ~/Desktop && wget -qO- https://suporte.techinova-ti.com.br/linux | TECHINOVA_CANAL=teste sh'
+          ls -l /home/cliente/.local/share/techinova-suporte/
+          cat /home/cliente/.local/share/applications/techinova-suporte-remoto.desktop
+          ls -l /home/cliente/Desktop/
+
+      - name: O app abre e responde a versao (sem FUSE no conteiner, extrai e roda)
+        shell: sh
+        run: |
+          sudo -u cliente -H sh -c 'cd ~ && APPIMAGE_EXTRACT_AND_RUN=1 timeout 120 ~/.local/share/techinova-suporte/TechInova-Suporte-Remoto.AppImage --version'
+
+      - name: Nenhuma biblioteca faltando
+        shell: sh
+        run: |
+          cd /tmp && /home/cliente/.local/share/techinova-suporte/TechInova-Suporte-Remoto.AppImage --appimage-extract > /dev/null
+          cd squashfs-root
+          export LD_LIBRARY_PATH="/lib64:/usr/lib/x86_64-linux-gnu:$PWD/usr/lib/x86_64-linux-gnu:$PWD/lib/x86_64-linux-gnu:$PWD/usr/share/rustdesk/lib"
+          falta=$( (ldd usr/share/rustdesk/rustdesk; ldd usr/share/rustdesk/lib/librustdesk.so) 2>&1 | grep "not found" | sort -u || true)
+          if [ -n "$falta" ]; then echo "FALTANDO:"; echo "$falta"; exit 1; fi
+          echo "ok: nenhuma biblioteca faltando"
+
+      - name: A interface sobe numa tela virtual e fica de pe por 25 s
+        shell: sh
+        run: |
+          # roda de um arquivo: assim o pgrep nao confunde o proprio script com o app
+          cat > /tmp/tela.sh <<'FIM'
+          Xvfb :99 -screen 0 1280x800x24 > /tmp/xvfb.log 2>&1 &
+          sleep 3
+          export DISPLAY=:99 APPIMAGE_EXTRACT_AND_RUN=1
+          "$HOME/.local/share/techinova-suporte/TechInova-Suporte-Remoto.AppImage" > /tmp/app.log 2>&1 &
+          sleep 25
+          if pgrep -u cliente -f "usr/share/rustdesk/rustdesk" > /dev/null; then echo "ok: app de pe"; r=0; else echo "CAIU:"; tail -40 /tmp/app.log; r=1; fi
+          pkill -u cliente -f "usr/share/rustdesk/rustdesk" || true
+          pkill -u cliente Xvfb || true
+          exit $r
+          FIM
+          chmod 755 /tmp/tela.sh
+          sudo -u cliente -H sh /tmp/tela.sh
