@@ -273,6 +273,9 @@ jobs:
           chmod -R u+rwX,go+rX,go-w squashfs-root
           if find squashfs-root -type d ! -perm -005 | grep -q .; then echo "ERRO: ainda ha pasta sem leitura para todos"; exit 1; fi
           ls -la squashfs-root | head -20
+          # a faixa do Wayland em portugues entrou nas duas metades do app (texto no Rust, chamada no Flutter)
+          grep -rlaq 'Este computador usa Wayland' squashfs-root/usr/share/rustdesk/lib || { echo "ERRO: texto da faixa do Wayland nao esta no app"; exit 1; }
+          grep -rlaq 'techinova_wayland_tip' squashfs-root/usr/share/rustdesk/lib/libapp.so || { echo "ERRO: a tela inicial nao usa a faixa nova"; exit 1; }
           APPIMAGE_EXTRACT_AND_RUN=1 /tmp/ferr/appimagetool --runtime-file /tmp/ferr/runtime-x86_64 squashfs-root /tmp/ferr/novo.AppImage
           # o runtime novo nao depende da libfuse2 (estatico)
           if grep -aq 'libfuse.so.2' <(head -c "$(stat -c%s /tmp/ferr/runtime-x86_64)" /tmp/ferr/novo.AppImage); then echo "ERRO: runtime ainda pede libfuse2"; exit 1; fi

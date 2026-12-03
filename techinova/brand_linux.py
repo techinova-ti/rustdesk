@@ -42,3 +42,24 @@ troca("res/rustdesk.desktop", "Comment=Remote Desktop\n", "Comment=Suporte remot
 receita = "appimage/AppImageBuilder-x86_64.yml"
 troca(receita, "    name: rustdesk\n", f"    name: {APP}\n")
 troca(receita, "    version: 1.5.3\n", f"    version: {VERSAO}\n")
+
+# 4) faixa do Wayland na tela inicial: em portugues em qualquer idioma do sistema, em linguagem de cliente,
+#    sem o botao "Help" que levava a documentacao em ingles do RustDesk.
+#    "Aviso" nao existe nas tabelas de traducao, entao aparece como esta; o texto mora no en.rs,
+#    que e o reserva de todos os idiomas.
+FAIXA = ("Este computador usa Wayland. O acesso remoto funciona com alguém na frente do computador "
+         "para aceitar a conexão e o compartilhamento da tela.")
+troca("src/lang/en.rs",
+      '        ("wayland_experiment_tip", ',
+      f'        ("techinova_wayland_tip", "{FAIXA}"),\n        ("wayland_experiment_tip", ')
+troca("flutter/lib/desktop/pages/desktop_home_page.dart",
+      '''        LinuxCards.add(buildInstallCard(
+            "Warning", "wayland_experiment_tip", "", () async {},
+            marginTop: LinuxCards.isEmpty ? 20.0 : 5.0,
+            help: 'Help',
+            link: 'https://rustdesk.com/docs/en/client/linux/#x11-required'));
+''',
+      '''        LinuxCards.add(buildInstallCard(
+            "Aviso", "techinova_wayland_tip", "", () async {},
+            marginTop: LinuxCards.isEmpty ? 20.0 : 5.0));
+''')
