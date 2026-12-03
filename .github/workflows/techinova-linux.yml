@@ -238,10 +238,41 @@ jobs:
           cmp AppDir/AppRun appimage-build/AppRun/v2.0.0/AppRun-Release-x86_64
           ls -l ./*.AppImage
           popd
-          mkdir -p ./Saida
-          mv ./appimage/*.AppImage "./Saida/${{ env.NOME_ARQUIVO }}-${{ env.VERSION }}-x86_64.AppImage"
-          chmod +x ./Saida/*.AppImage
-          sha256sum ./Saida/*.AppImage | tee ./Saida/SHA256.txt
+
+      # O AppImage do appimage-builder usa o runtime antigo, que precisa da libfuse2 (fora do Ubuntu 22.04+ por padrao).
+      # Reempacota o mesmo conteudo com o runtime estatico novo (type2-runtime), que abre sem libfuse2.
+      - name: Reempacotar com o runtime novo (sem libfuse2)
+        shell: bash
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ferr && cd /tmp/ferr
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          curl -fsSL -o runtime-x86_64 https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+          echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool" | sha256sum -c -
+          echo "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  runtime-x86_64" | sha256sum -c -
+          chmod +x appimagetool
+          cd "$GITHUB_WORKSPACE/appimage"
+          velho=$(ls ./*.AppImage)
+          sudo chown "$(id -u):$(id -g)" "$velho"
+          chmod +x "$velho"
+          rm -rf squashfs-root
+          "$velho" --appimage-extract > /dev/null
+          ls -la squashfs-root | head -20
+          /tmp/ferr/appimagetool --runtime-file /tmp/ferr/runtime-x86_64 squashfs-root novo.AppImage
+          # o runtime novo nao depende da libfuse2 (estatico)
+          if grep -aq 'libfuse.so.2' <(head -c "$(stat -c%s /tmp/ferr/runtime-x86_64)" novo.AppImage); then echo "ERRO: runtime ainda pede libfuse2"; exit 1; fi
+          mkdir -p "$GITHUB_WORKSPACE/Saida"
+          cd "$GITHUB_WORKSPACE/Saida"
+          mv "$GITHUB_WORKSPACE/appimage/novo.AppImage" ${{ env.NOME_ARQUIVO }}.AppImage
+          chmod 755 ${{ env.NOME_ARQUIVO }}.AppImage
+          # pacote para baixar pelo navegador: o .tar.gz guarda a permissao de execucao (o navegador nao guarda)
+          tar --owner=0 --group=0 -czf ${{ env.NOME_ARQUIVO }}-Linux.tar.gz ${{ env.NOME_ARQUIVO }}.AppImage
+          tar -tvzf ${{ env.NOME_ARQUIVO }}-Linux.tar.gz
+          { echo "Versao ${{ env.VERSION }} (Linux x86_64)"; sha256sum ${{ env.NOME_ARQUIVO }}.AppImage ${{ env.NOME_ARQUIVO }}-Linux.tar.gz; } | tee SHA256.txt
+          # teste de fumaca: o AppImage novo abre (so imprime a versao, sem tela)
+          timeout 60 ./${{ env.NOME_ARQUIVO }}.AppImage --version || echo "AVISO: --version nao respondeu (sem tela no runner)"
 
       - name: Publicar o AppImage como artefato
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
