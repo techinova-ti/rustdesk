@@ -27,17 +27,17 @@ jobs:
     container:
       image: ${{ matrix.imagem }}
     steps:
-      - name: Pacotes minimos de uma area de trabalho (tela virtual, wget, GTK)
+      - name: Pacotes que toda area de trabalho tem (GTK, video EGL, audio Pulse) e a tela virtual
         shell: sh
         run: |
           if command -v apt-get > /dev/null; then
-            apt-get update -y && DEBIAN_FRONTEND=noninteractive apt-get install -y wget ca-certificates xvfb libgtk-3-0 xdg-user-dirs procps sudo
+            apt-get update -y && DEBIAN_FRONTEND=noninteractive apt-get install -y wget ca-certificates xvfb libgtk-3-0 xdg-user-dirs procps sudo libegl1 libpulse0
           elif command -v dnf > /dev/null; then
-            dnf install -y wget xorg-x11-server-Xvfb gtk3 xdg-user-dirs procps-ng findutils sudo shadow-utils
+            dnf install -y wget xorg-x11-server-Xvfb gtk3 xdg-user-dirs procps-ng findutils sudo shadow-utils mesa-libEGL pulseaudio-libs
           elif command -v pacman > /dev/null; then
-            pacman -Syu --noconfirm wget xorg-server-xvfb gtk3 xdg-user-dirs procps-ng sudo shadow
+            pacman -Syu --noconfirm wget xorg-server-xvfb gtk3 xdg-user-dirs procps-ng sudo shadow libglvnd libpulse
           elif command -v zypper > /dev/null; then
-            zypper --non-interactive install ca-certificates wget xvfb-run xorg-x11-server-Xvfb gtk3-tools libgtk-3-0 xdg-user-dirs procps findutils sudo shadow
+            zypper --non-interactive install ca-certificates wget xvfb-run xorg-x11-server-Xvfb gtk3-tools libgtk-3-0 xdg-user-dirs procps findutils sudo shadow Mesa-libEGL1 libpulse0
           fi
 
       - name: Script /linux (canal de teste), como o cliente rodaria
