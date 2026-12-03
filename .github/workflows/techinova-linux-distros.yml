@@ -37,7 +37,7 @@ jobs:
           elif command -v pacman > /dev/null; then
             pacman -Syu --noconfirm wget xorg-server-xvfb gtk3 xdg-user-dirs procps-ng sudo shadow
           elif command -v zypper > /dev/null; then
-            zypper --non-interactive install wget xvfb-run xorg-x11-server-Xvfb gtk3-tools libgtk-3-0 xdg-user-dirs procps findutils sudo shadow
+            zypper --non-interactive install ca-certificates wget xvfb-run xorg-x11-server-Xvfb gtk3-tools libgtk-3-0 xdg-user-dirs procps findutils sudo shadow
           fi
 
       - name: Script /linux (canal de teste), como o cliente rodaria
@@ -59,7 +59,10 @@ jobs:
         run: |
           cd /tmp && /home/cliente/.local/share/techinova-suporte/TechInova-Suporte-Remoto.AppImage --appimage-extract > /dev/null
           cd squashfs-root
-          export LD_LIBRARY_PATH="/lib64:/usr/lib/x86_64-linux-gnu:$PWD/usr/lib/x86_64-linux-gnu:$PWD/lib/x86_64-linux-gnu:$PWD/usr/share/rustdesk/lib"
+          # as mesmas pastas que o AppRun do app usa (APPDIR_LIBRARY_PATH do AppRun.env), com $APPDIR = esta pasta
+          grep "^APPDIR_LIBRARY_PATH=" AppRun.env
+          LD_LIBRARY_PATH=$(grep "^APPDIR_LIBRARY_PATH=" AppRun.env | cut -d= -f2- | sed "s#\$APPDIR#$PWD#g")
+          export LD_LIBRARY_PATH
           falta=$( (ldd usr/share/rustdesk/rustdesk; ldd usr/share/rustdesk/lib/librustdesk.so) 2>&1 | grep "not found" | sort -u || true)
           if [ -n "$falta" ]; then echo "FALTANDO:"; echo "$falta"; exit 1; fi
           echo "ok: nenhuma biblioteca faltando"
