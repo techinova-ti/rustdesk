@@ -61,6 +61,18 @@ jobs:
         with:
           version: ${{ env.LLVM_VERSION }}
 
+      # A imagem do GitHub de 13/12/2026 veio sem o unzip, que a acao do Flutter chama como
+      # "unzip -q -o ARQUIVO -d PASTA". O 7-Zip ja vem na imagem e faz o mesmo.
+      - name: unzip pelo 7-Zip (a imagem nao traz mais o unzip)
+        shell: bash
+        run: |
+          if ! command -v unzip; then
+            mkdir -p "$RUNNER_TEMP/bin"
+            printf '%s\n' '#!/bin/bash' 'set -e' '[ "$1 $2 $4" = "-q -o -d" ]' 'exec "/c/Program Files/7-Zip/7z.exe" x -y -bso0 -bsp0 "-o$(cygpath -w "$5")" "$(cygpath -w "$3")"' > "$RUNNER_TEMP/bin/unzip"
+            chmod +x "$RUNNER_TEMP/bin/unzip"
+            cygpath -w "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          fi
+
       - name: Install flutter
         uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225 # v2.12.0
         with:
